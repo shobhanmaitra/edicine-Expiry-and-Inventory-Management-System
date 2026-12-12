@@ -1,6 +1,7 @@
 const Medicine = require('../models/Medicine');
 const httpError = require('../utils/httpError');
 const asyncHandler = require('../utils/asyncHandler');
+const validateMedicineInput = require('../utils/medicineValidation');
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const findOwned = async (req) => {
@@ -16,11 +17,15 @@ exports.list = asyncHandler(async (req, res) => {
 });
 
 exports.create = asyncHandler(async (req, res) => {
+  const validationError = validateMedicineInput(req.body);
+  if (validationError) throw httpError(400, validationError);
   const { name, company, category, price, reorderLevel } = req.body;
   res.status(201).json(await Medicine.create({ owner: req.userId, name, company, category, price, reorderLevel }));
 });
 
 exports.update = asyncHandler(async (req, res) => {
+  const validationError = validateMedicineInput(req.body, { partial: true });
+  if (validationError) throw httpError(400, validationError);
   const med = await findOwned(req);
   ['name', 'company', 'category', 'price', 'reorderLevel'].forEach((k) => req.body[k] !== undefined && (med[k] = req.body[k]));
   res.json(await med.save());

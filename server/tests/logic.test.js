@@ -6,6 +6,7 @@ const { buildAlerts } = require('../src/utils/alerts');
 const Medicine = require('../src/models/Medicine');
 const Sale = require('../src/models/Sale');
 const { create: createSale } = require('../src/controllers/saleController');
+const validateMedicineInput = require('../src/utils/medicineValidation');
 const mongoose = require('mongoose');
 
 const now = new Date('2026-12-13');
@@ -139,6 +140,29 @@ test('alerts classify expired, expiring and low stock', () => {
   assert.strictEqual(r.expired[0].batchNo, 'OLD');
   assert.strictEqual(r.expiring[0].batchNo, 'SOON');
   assert.strictEqual(r.lowStock[0].stock, 15);
+});
+
+test('medicine validation rejects missing and invalid create fields with clear messages', () => {
+  assert.strictEqual(validateMedicineInput({ name: ' ', price: 2 }), 'Medicine name is required');
+  assert.strictEqual(validateMedicineInput({ name: 'Paracetamol' }), 'Selling price must be a non-negative number');
+  assert.strictEqual(validateMedicineInput({ name: 'Paracetamol', price: '' }), 'Selling price must be a non-negative number');
+  assert.strictEqual(validateMedicineInput({ name: 'Paracetamol', price: -1 }), 'Selling price must be a non-negative number');
+  assert.strictEqual(validateMedicineInput({ name: 'Paracetamol', price: 2, reorderLevel: 1.5 }), 'Reorder level must be a non-negative whole number');
+  assert.strictEqual(validateMedicineInput({ name: 'Paracetamol', price: 2, category: 4 }), 'Category must be text');
+  assert.strictEqual(validateMedicineInput(null), 'Medicine details are required');
+});
+
+test('medicine validation accepts numeric form values and valid partial updates', () => {
+  assert.strictEqual(validateMedicineInput({
+    name: ' Paracetamol ',
+    company: '',
+    category: 'Pain relief',
+    price: '2.50',
+    reorderLevel: '10',
+  }), null);
+  assert.strictEqual(validateMedicineInput({ price: '3.25' }, { partial: true }), null);
+  assert.strictEqual(validateMedicineInput({ reorderLevel: '2.5' }, { partial: true }), 'Reorder level must be a non-negative whole number');
+  assert.strictEqual(validateMedicineInput({}, { partial: true }), 'Provide at least one medicine field to update');
 });
 
 function invokeSaleCreate(items) {

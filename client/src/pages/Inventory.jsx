@@ -47,6 +47,10 @@ export default function Inventory() {
   const add = async (e) => {
     e.preventDefault();
     setError('');
+    if (!form.name.trim()) {
+      setError('Enter a medicine name before adding it.');
+      return;
+    }
     try {
       await api.post('/medicines', form);
       setForm(emptyMed);
@@ -69,11 +73,11 @@ export default function Inventory() {
     <>
       <h2 className="title">Inventory</h2>
       <form className="panel row" onSubmit={add}>
-        <input placeholder="Medicine name" value={form.name} onChange={set('name')} required />
+        <input placeholder="Medicine name" value={form.name} onChange={set('name')} required aria-label="Medicine name" />
         <input placeholder="Company" value={form.company} onChange={set('company')} />
         <input placeholder="Category" value={form.category} onChange={set('category')} />
         <input type="number" min="0" step="0.01" placeholder="Selling price" value={form.price} onChange={set('price')} required />
-        <input type="number" min="0" placeholder="Reorder level" value={form.reorderLevel} onChange={set('reorderLevel')} />
+        <input type="number" min="0" step="1" placeholder="Reorder level" value={form.reorderLevel} onChange={set('reorderLevel')} />
         <button className="btn small">Add medicine</button>
       </form>
       {error && <p className="error">{error}</p>}
