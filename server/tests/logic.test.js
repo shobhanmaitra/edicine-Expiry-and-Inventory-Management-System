@@ -1,7 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { allocate } = require('../src/utils/fefo');
+const { allocate, allocateSequential } = require('../src/utils/fefo');
+const { isExpired } = require('../src/utils/expiryDate');
 const { buildAlerts } = require('../src/utils/alerts');
+const Medicine = require('../src/models/Medicine');
+const Sale = require('../src/models/Sale');
+const { create: createSale } = require('../src/controllers/saleController');
+const mongoose = require('mongoose');
 
 const now = new Date('2026-12-13');
 const day = (n) => new Date(now.getTime() + n * 86400000);
@@ -21,6 +26,113 @@ test('FEFO reports shortfall when unexpired stock is not enough', () => {
   assert.strictEqual(allocate(batches, 20, now).shortfall, 5);
 });
 
+test('FEFO duplicate sale lines allocate from shared remaining stock', () => {
+  const stock = [{ batchNo: 'ONE', expiryDate: day(10), quantity: 5 }];
+  const plans = allocateSequential(stock, [3, 2], now);
+  assert.deepStrictEqual(plans.map(({ allocations, shortfall }) => [
+    allocations.map(({ batch, quantity }) => [batch.batchNo, quantity]),
+    shortfall,
+  ]), [[[['ONE', 3]], 0], [[['ONE', 2]], 0]]);
+  assert.strictEqual(stock[0].quantity, 5);
+});
+
+test('FEFO duplicate sale lines report combined shortfall', () => {
+  const stock = [{ batchNo: 'ONE', expiryDate: day(10), quantity: 5 }];
+  const plans = allocateSequential(stock, [3, 3], now);
+  assert.deepStrictEqual(plans.map(({ shortfall }) => shortfall), [0, 1]);
+});
+
+test('sale controller shares duplicate medicine stock and saves once', async () => {
+  const medicineId = new mongoose.Types.ObjectId();
+  const medicine = {
+    _id: medicineId,
+    name: 'Paracetamol',
+    price: 2,
+    batches: [{ batchNo: 'ONE', expiryDate: day(10), quantity: 5 }],
+    saves: 0,
+    async save() { this.saves += 1; },
+  };
+  let lookups = 0;
+  const originalFindOne = Medicine.findOne;
+  const originalSaleCreate = Sale.create;
+  let recordedSale;
+  Medicine.findOne = async () => {
+    lookups += 1;
+    return medicine;
+  };
+  Sale.create = async (sale) => {
+    recordedSale = sale;
+    return sale;
+  };
+
+  try {
+    const response = await invokeSaleCreate([
+      { medicineId: medicineId.toString(), quantity: 3 },
+      { medicineId: medicineId.toString().toUpperCase(), quantity: 2 },
+    ]);
+    assert.strictEqual(response.statusCode, 201);
+    assert.strictEqual(lookups, 1);
+    assert.strictEqual(medicine.saves, 1);
+    assert.strictEqual(medicine.batches[0].quantity, 0);
+    assert.deepStrictEqual(recordedSale.items.map(({ quantity }) => quantity), [3, 2]);
+    assert.strictEqual(recordedSale.total, 10);
+  } finally {
+    Medicine.findOne = originalFindOne;
+    Sale.create = originalSaleCreate;
+  }
+});
+
+test('sale controller rejects duplicate lines exceeding shared stock before saving', async () => {
+  const medicineId = new mongoose.Types.ObjectId();
+  const medicine = {
+    _id: medicineId,
+    name: 'Paracetamol',
+    price: 2,
+    batches: [{ batchNo: 'ONE', expiryDate: day(10), quantity: 5 }],
+    saves: 0,
+    async save() { this.saves += 1; },
+  };
+  const originalFindOne = Medicine.findOne;
+  const originalSaleCreate = Sale.create;
+  let saleCreated = false;
+  Medicine.findOne = async () => medicine;
+  Sale.create = async () => {
+    saleCreated = true;
+  };
+
+  try {
+    await assert.rejects(
+      invokeSaleCreate([
+        { medicineId: medicineId.toString(), quantity: 3 },
+        { medicineId: medicineId.toString(), quantity: 3 },
+      ]),
+      (error) => error.status === 400 && /Not enough unexpired stock/.test(error.message)
+    );
+    assert.strictEqual(medicine.saves, 0);
+    assert.strictEqual(medicine.batches[0].quantity, 5);
+    assert.strictEqual(saleCreated, false);
+  } finally {
+    Medicine.findOne = originalFindOne;
+    Sale.create = originalSaleCreate;
+  }
+});
+
+test('FEFO rejects invalid quantities and malformed batches', () => {
+  for (const quantity of [0, -1, 1.5, '2', true, null]) {
+    assert.throws(() => allocate(batches, quantity, now), /positive integers/);
+  }
+  assert.throws(() => allocate(null, 1, now), /batches must be an array/);
+  assert.throws(() => allocate([null], 1, now), /Batch at index 0 must be an object/);
+  assert.throws(() => allocate([{ quantity: 1, expiryDate: 'invalid' }], 1, now), /expiryDate must be a valid Date/);
+});
+
+test('expiry dates remain valid through their UTC calendar day', () => {
+  const expiry = new Date('2026-12-13T00:00:00.000Z');
+  assert.strictEqual(isExpired(expiry, new Date('2026-12-13T23:59:59.999Z')), false);
+  assert.strictEqual(isExpired(expiry, new Date('2026-12-14T00:00:00.000Z')), true);
+  assert.strictEqual(isExpired('2026-12-13', new Date('2026-12-13T23:59:59.999Z')), false);
+});
+
 test('alerts classify expired, expiring and low stock', () => {
   const meds = [{ _id: 1, name: 'Paracetamol', reorderLevel: 20, batches }];
   const r = buildAlerts(meds, now, 90);
@@ -28,3 +140,20 @@ test('alerts classify expired, expiring and low stock', () => {
   assert.strictEqual(r.expiring[0].batchNo, 'SOON');
   assert.strictEqual(r.lowStock[0].stock, 15);
 });
+
+function invokeSaleCreate(items) {
+  return new Promise((resolve, reject) => {
+    const req = { body: { items }, userId: new mongoose.Types.ObjectId() };
+    const res = {
+      statusCode: null,
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+      json(body) {
+        resolve({ statusCode: this.statusCode, body });
+      },
+    };
+    createSale(req, res, reject);
+  });
+}
