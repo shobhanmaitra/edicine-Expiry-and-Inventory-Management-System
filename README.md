@@ -92,9 +92,38 @@ Tests: `cd server && npm test` (FEFO allocation and alert logic).
 
 ## AI development experience (Code0)
 
-TODO: write this section yourself, honestly, after you use Code0. Suggested structure for each of 3-5 tasks:
+I used CodeZero during the development of PharmaStock to identify issues, plan improvements, implement changes, and verify the results. The following are three specific tasks where I used CodeZero:
 
-- **Task:** what you asked Code0 to do
-- **What it helped with:** the result
-- **What I verified independently:** how you checked it (tests, manual run, reading the code)
-- **Outcome:** what you kept, changed, or rejected
+1. Reliable FEFO Billing and Stock Allocation
+
+Task: Improve the First Expiry First Out (FEFO) billing logic to handle duplicate medicine sale lines, shared stock allocation, malformed inputs, and expiry-date boundary conditions.
+
+What it helped with: CodeZero helped update the FEFO utility and sale controller so duplicate medicine entries share the same available stock instead of allocating stock independently. It also added input validation and consistent UTC-based expiry-date handling.
+
+What I verified independently: Ran npm --prefix server test and checked the test results. All 9 tests passed, covering FEFO ordering, expired batches, duplicate sale lines, stock shortfalls, invalid inputs, and expiry-date handling.
+
+Outcome: Kept the changes after verification. The existing API response structure and unrelated billing behavior were preserved.
+
+2. Broader Inventory Search
+
+Task: Extend inventory search functionality to find medicines using their name, manufacturer/company, and category instead of searching by medicine name alone.
+
+What it helped with: CodeZero updated the medicine controller to support escaped, case-insensitive partial matching across all three fields while retaining the existing owner filter. It also updated the inventory search placeholder to communicate the expanded search functionality.
+
+What I verified independently: Ran npm --prefix server test and npm --prefix client run build to verify backend logic and frontend production compilation. Reviewed the modified controller, inventory page, and test cases.
+
+Outcome: Kept the changes after verification. Search functionality was expanded without changing stock allocation or billing behavior.
+
+3. Medicine Form Validation and Error Handling
+
+Task: Improve medicine creation and update validation to reject incomplete or invalid medicine details and provide clearer feedback to users.
+
+What it helped with: CodeZero introduced a reusable medicine validation utility, integrated it into the medicine controller for create and update operations, and improved frontend form feedback. Validation covers required medicine names, selling prices, optional company/category strings, and non-negative whole-number reorder levels.
+
+What I verified independently: Ran npm --prefix server test and npm --prefix client run build. Reviewed the validation utility, controller integration, frontend changes, and focused test cases for invalid inputs and valid partial updates.
+
+Outcome: Kept the changes after verification. Existing successful API response structures and partial-update behavior were preserved, without introducing a new update interface.
+
+Overall Experience
+
+CodeZero helped me understand existing code, plan targeted improvements, implement changes across the frontend and backend, and generate focused tests. I independently reviewed the modified files, executed the relevant test and build commands, and used Git to review, commit, and push the changes to GitHub.
